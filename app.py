@@ -9,9 +9,10 @@ st.set_page_config(page_title="Nasdaq Quant Pro", page_icon="📈", layout="cent
 
 st.markdown("""
 <style>
-    .stApp { background-color: #131722; color: #e0e3eb; }
-    .feu-vert { background-color: #14532d; color: #bbf7d0; padding: 14px; border-radius: 8px; font-weight: bold; margin-bottom: 12px; }
-    .feu-rouge { background-color: #7f1d1d; color: #fecaca; padding: 14px; border-radius: 8px; font-weight: bold; margin-bottom: 12px; }
+    .feu-vert { background-color: #14532d; color: #ffffff; padding: 14px; border-radius: 8px; font-weight: bold; margin-bottom: 12px; border: 1px solid #22c55e; }
+    .feu-rouge { background-color: #7f1d1d; color: #ffffff; padding: 14px; border-radius: 8px; font-weight: bold; margin-bottom: 12px; border: 1px solid #ef4444; }
+    div.stButton > button:first-child { background-color: #2962ff; color: white; border: none; font-weight: bold; padding: 0.6rem 1rem; border-radius: 6px; }
+    div.stButton > button:first-child:hover { background-color: #1e53e5; color: white; }
 </style>
 """, unsafe_allow_html=True)
 
