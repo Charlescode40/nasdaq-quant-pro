@@ -200,7 +200,7 @@ levier_lundi = float(levier_dyn) if est_dynamique else calculer_levier_securise(
 
 if prix_qqq < sma200_qqq:
     st.markdown(f"<div class='feu-rouge'>🔴 BEAR MARKET : QQQ ({prix_qqq:.2f}$) < SMA 200 ({sma200_qqq:.2f}$ | {ecart_pct:+.2f}%)<br>ORDRE : 0 ACTION -> 100% CASH / SHV ({capital:,.2f} $)</div>", unsafe_allow_html=True)
-  else:
+else:
     st.markdown(f"<div class='feu-vert'>🟢 BULL MARKET ({nom_profil}) : QQQ ({prix_qqq:.2f}$) > SMA 200 ({sma200_qqq:.2f}$ | {ecart_pct:+.2f}%)<br>Levier Lundi Prochain : {levier_lundi:.2f}x</div>", unsafe_allow_html=True)
 
 tab1, tab2, tab3, tab4 = st.tabs(["💼 Portefeuille", "📅 Ordres Lundi", "🏆 Classement", "📜 Historique"])
