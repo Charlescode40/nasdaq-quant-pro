@@ -117,3 +117,4 @@ def verifier_contango():
 
 if __name__ == "__main__":
     verifier_contango()
+    sauvegarder_etat(etat)
