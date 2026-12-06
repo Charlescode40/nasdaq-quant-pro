@@ -6,10 +6,7 @@ import yfinance as yf
 # ==============================================================================
 # PARAMETRES STRATEGIE CONTANGO VIX (+0.25 -> +3.00 + STOP BACKWARDATION)
 # ==============================================================================
-TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 FICHIER_ETAT = "etat_contango.json"
-
 SEUILS_CONTANGO = [0.25, 0.50, 1.00, 2.00, 3.00]
 LOT_PAR_PALIER_IC = 0.10             # Taille suggeree par palier sur IC Markets
 # ==============================================================================
@@ -59,18 +56,19 @@ def recuperer_m1_m2_cboe():
             mensuels.sort(key=lambda x: x[0])
             if len(mensuels) >= 2:
                 return mensuels[0][2], mensuels[1][2], f"{mensuels[0][1]} vs {mensuels[1][1]}"
-    except Exception:
-        pass
+    except Exception as e:
+        print("Info CBOE :", e)
 
     try:
-        vix = yf.download("^VIX", period="2d", interval="15m", progress=False)["Close"].dropna()
-        vix3m = yf.download("^VIX3M", period="2d", interval="15m", progress=False)["Close"].dropna()
+        vix = yf.download("^VIX", period="5d", interval="1h", progress=False)["Close"].dropna()
+        vix3m = yf.download("^VIX3M", period="5d", interval="1h", progress=False)["Close"].dropna()
         if not vix.empty and not vix3m.empty:
-            m1 = float(vix.iloc[-1])
-            m2 = m1 + (float(vix3m.iloc[-1]) - m1) * 0.45
+            m1 = float(vix.iloc[-1].item() if hasattr(vix.iloc[-1], "item") else vix.iloc[-1])
+            v3 = float(vix3m.iloc[-1].item() if hasattr(vix3m.iloc[-1], "item") else vix3m.iloc[-1])
+            m2 = m1 + (v3 - m1) * 0.45
             return round(m1, 2), round(m2, 2), "CBOE Index Proxy"
-    except Exception:
-        pass
+    except Exception as e:
+        print("Info Yahoo :", e)
 
     return None, None, None
 
@@ -78,7 +76,8 @@ def verifier_contango():
     etat = charger_etat()
     m1, m2, source = recuperer_m1_m2_cboe()
     if m1 is None or m2 is None:
-        print("Impossible de recuperer M1 et M2.")
+        print("Impossible de recuperer M1 et M2 (marches fermes).")
+        sauvegarder_etat(etat)
         return
 
     ecart = round(m2 - m1, 2)
@@ -95,7 +94,7 @@ def verifier_contango():
                 f"• Action IC Markets : Cloturez immediatement vos {len(actifs)} paliers ({lots_total} lot au total) !"
             )
             etat["paliers_actifs"] = []
-            sauvegarder_etat(etat)
+        sauvegarder_etat(etat)
         return
 
     # 2. Ouverture des nouveaux paliers franchis
@@ -112,9 +111,9 @@ def verifier_contango():
             f"• Palier(s) franchi(s) : {liste_txt}\n"
             f"• Action IC Markets : Ajoutez SELL {lots_ajout} lot (Total actif : {len(actifs)}/5 parts = {lots_total} lot)."
         )
-        etat["paliers_actifs"] = sorted(list(actifs))
-        sauvegarder_etat(etat)
+
+    etat["paliers_actifs"] = sorted(list(actifs))
+    sauvegarder_etat(etat)
 
 if __name__ == "__main__":
     verifier_contango()
-    sauvegarder_etat(etat)
