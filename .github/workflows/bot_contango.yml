@@ -1,4 +1,4 @@
-name: Bot Telegram Contango VIX
+name: Bot Telegram Niveaux Contango VIX
 on:
   schedule:
     - cron: '0 13-21 * * 1-5'  # Toutes les heures (15h-23h Paris) du lundi au vendredi
