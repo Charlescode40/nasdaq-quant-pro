@@ -8,7 +8,7 @@ import yfinance as yf
 # ==============================================================================
 FICHIER_ETAT = "etat_contango.json"
 SEUILS_CONTANGO = [0.25, 0.50, 1.00, 2.00, 3.00]
-LOT_PAR_PALIER_IC = 0.10             # Taille suggeree par palier sur IC Markets
+LOT_PAR_PALIER_IC = 0.20             # Taille suggeree par palier sur IC Markets
 # ==============================================================================
 
 def envoyer_telegram(message: str):
