@@ -1,0 +1,31 @@
+name: Bot Telegram Actions Nasdaq
+on:
+  schedule:
+    - cron: '30 7 * * 1'     # Lundi 08h30 Paris -> Top 4 Actions
+    - cron: '15 20 * * 1-5'  # Lundi-Vendredi 22h15 Paris -> Trailing Stop -10% & SMA 200
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-actions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install yfinance pandas numpy requests lxml html5lib
+      - env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MODE_EXECUTION: "AUTO"
+        run: python bot_actions_nasdaq.py
+      - name: Sauvegarder etat actions
+        run: |
+          git config user.name "Bot Actions"
+          git config user.email "bot@https://github.com"
+          git add etat_actions.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "MAJ etat actions" && git push)
+
