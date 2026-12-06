@@ -53,9 +53,13 @@ def obtenir_nasdaq_100_en_ligne():
 
 def envoyer_telegram(message: str):
     print(message)
-    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+    token = TELEGRAM_TOKEN.strip()
+    if token.startswith("bot"):
+        token = token[3:]
+    token = token.lstrip(":/")
+    if not token or not TELEGRAM_CHAT_ID:
         return
-    url = f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage"
+    url = f"https://telegram.org{token}/sendMessage"
     requests.post(url, json={"chat_id": TELEGRAM_CHAT_ID, "text": message, "parse_mode": "Markdown"}, timeout=15)
 
 def charger_etat():
