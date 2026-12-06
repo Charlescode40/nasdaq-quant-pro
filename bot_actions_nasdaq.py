@@ -7,13 +7,12 @@ from datetime import datetime, timedelta, timezone
 import requests
 import yfinance as yf
 import pandas as pd
-TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+
 # ==============================================================================
 # PARAMETRES IDENTIQUES A TON APPLICATION "NASDAQ MOMENTUM PRO V2"
 # ==============================================================================
-TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 MODE_EXECUTION = os.environ.get("MODE_EXECUTION", "AUTO")  # "LUNDI", "SOIR", ou "AUTO"
 FICHIER_ETAT = "etat_actions.json"
 
