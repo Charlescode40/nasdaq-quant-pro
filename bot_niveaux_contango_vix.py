@@ -40,35 +40,25 @@ def sauvegarder_etat(etat):
         json.dump(etat, f, indent=2)
 
 def recuperer_m1_m2_cboe():
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     try:
-        headers = {"User-Agent": "Mozilla/5.0"}
         cboe_url = "https://" + "https://cboe.com"
         r = requests.get(cboe_url, headers=headers, timeout=15)
         if r.status_code == 200:
             data = r.json().get("data", [])
             mensuels = []
             for c in data:
-                sym = c.get("symbol", "")
+                sym = str(c.get("symbol", ""))
                 last = c.get("last_trade_price") or c.get("settlement_price") or c.get("prev_day_close")
-                exp = c.get("expiration_date", "")
-                if sym.startswith("VX/") and last and float(last) > 0:
+                exp = str(c.get("expiration_date", ""))
+                # Contrats mensuels standards VX (3e mercredi du mois, jour >= 15)
+                if "VX" in sym and len(exp) >= 10 and int(exp[8:10]) >= 15 and last and float(last) > 0:
                     mensuels.append((exp, sym, float(last)))
             mensuels.sort(key=lambda x: x[0])
             if len(mensuels) >= 2:
-                return mensuels[0][2], mensuels[1][2], f"{mensuels[0][1]} vs {mensuels[1][1]}"
+                return mensuels[0][2], mensuels[1][2], f"CBOE {mensuels[0][1]} vs {mensuels[1][1]}"
     except Exception as e:
         print("Info CBOE :", e)
-
-    try:
-        vix = yf.download("^VIX", period="5d", interval="1h", progress=False)["Close"].dropna()
-        vix3m = yf.download("^VIX3M", period="5d", interval="1h", progress=False)["Close"].dropna()
-        if not vix.empty and not vix3m.empty:
-            m1 = float(vix.iloc[-1].item() if hasattr(vix.iloc[-1], "item") else vix.iloc[-1])
-            v3 = float(vix3m.iloc[-1].item() if hasattr(vix3m.iloc[-1], "item") else vix3m.iloc[-1])
-            m2 = m1 + (v3 - m1) * 0.45
-            return round(m1, 2), round(m2, 2), "CBOE Index Proxy"
-    except Exception as e:
-        print("Info Yahoo :", e)
 
     return None, None, None
 
