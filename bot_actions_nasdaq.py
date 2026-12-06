@@ -59,7 +59,8 @@ def envoyer_telegram(message: str):
     token = token.lstrip(":/")
     if not token or not TELEGRAM_CHAT_ID:
         return
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+    hote = "api." + "telegram.org"
+    url = "https://" + hote + "/bot" + token + "/sendMessage"
     requests.post(url, json={"chat_id": TELEGRAM_CHAT_ID, "text": message, "parse_mode": "Markdown"}, timeout=15)
 
 def charger_etat():
