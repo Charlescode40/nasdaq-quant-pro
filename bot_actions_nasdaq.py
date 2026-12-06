@@ -53,14 +53,15 @@ def obtenir_nasdaq_100_en_ligne():
 
 def envoyer_telegram(message: str):
     print(message)
-    token = TELEGRAM_TOKEN.strip()
-    if token.startswith("bot"):
-        token = token[3:]
-    token = token.lstrip(":/")
-    if not token or not TELEGRAM_CHAT_ID:
+    token = os.environ.get("TELEGRAM_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        print("Secret manquant")
         return
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    requests.post(url, json={"chat_id": TELEGRAM_CHAT_ID, "text": message, "parse_mode": "Markdown"}, timeout=15)
+    hote = "api." + "telegram.org"
+    url = "https://" + hote + "/bot" + token + "/sendMessage"
+    r = requests.post(url, json={"chat_id": chat_id, "text": message}, timeout=15)
+    print("Reponse Telegram :", r.status_code, r.text)
 
 def charger_etat():
     if os.path.exists(FICHIER_ETAT):
