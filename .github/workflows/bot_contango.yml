@@ -1,0 +1,28 @@
+name: Bot Telegram Contango VIX
+on:
+  schedule:
+    - cron: '0 13-21 * * 1-5'  # Toutes les heures (15h-23h Paris) du lundi au vendredi
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-contango:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install yfinance requests
+      - env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python bot_contango_vix.py
+      - name: Sauvegarder etat contango
+        run: |
+          git config user.name "Bot Contango"
+          git config user.email "bot@https://github.com"
+          git add etat_contango.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "MAJ etat contango" && git push)
