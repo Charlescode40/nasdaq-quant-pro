@@ -1,4 +1,3 @@
-
 import os
 import json
 import urllib.request
@@ -11,9 +10,7 @@ import pandas as pd
 # ==============================================================================
 # PARAMETRES IDENTIQUES A TON APPLICATION "NASDAQ MOMENTUM PRO V2"
 # ==============================================================================
-TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-MODE_EXECUTION = os.environ.get("MODE_EXECUTION", "AUTO")  # "LUNDI", "SOIR", ou "AUTO"
+MODE_EXECUTION = os.environ.get("MODE_EXECUTION", "AUTO")  # "MATIN", "SOIR", ou "AUTO"
 FICHIER_ETAT = "etat_actions.json"
 
 PROFIL = "DYNAMIQUE"                 # "DYNAMIQUE" (levier 2.0x) ou "SECURISE" (0.8x - 2.0x)
@@ -38,7 +35,7 @@ VIVIER_SECOURS = [
 
 def obtenir_nasdaq_100_en_ligne():
     try:
-        url = "https://wikipedia.org"
+        url = "https://" + "en.wikipedia.org/wiki/Nasdaq-100"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         html = urllib.request.urlopen(req, timeout=8).read().decode("utf-8")
         tables = pd.read_html(html)
@@ -55,6 +52,9 @@ def envoyer_telegram(message: str):
     print(message)
     token = os.environ.get("TELEGRAM_TOKEN", "").strip()
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if token.startswith("bot"):
+        token = token[3:]
+    token = token.lstrip(":/")
     if not token or not chat_id:
         print("Secret manquant")
         return
@@ -87,7 +87,7 @@ def calculer_levier_securise(qqq_closes):
     lev = (VOL_CIBLE_PCT / 100.0) / vol_ann
     return round(max(0.8, min(2.0, lev)), 2)
 
-def verifier_actions(etat, est_lundi_matin=False):
+def verifier_actions(etat, moment="MATIN", est_lundi=False):
     aujourdhui_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     aujourdhui_dt = datetime.strptime(aujourdhui_str, "%Y-%m-%d")
 
@@ -104,9 +104,9 @@ def verifier_actions(etat, est_lundi_matin=False):
     ptf = etat.get("portefeuille", {})
     quarantaine = etat.get("quarantaine", {})
 
-    # 1. Surveillance quotidienne des Trailing Stops (-10%)
+    # 1. Verification des Trailing Stops (-10%) sur les positions en cours
     stops_touches = []
-    alertes_rouges = []
+    resume_positions = []
     if ptf:
         tickers_ptf = list(ptf.keys())
         df_ptf = yf.download(tickers_ptf, period="5d", interval="1d", progress=False)
@@ -132,37 +132,49 @@ def verifier_actions(etat, est_lundi_matin=False):
                 quarantaine[sym] = fin_q
                 stops_touches.append((sym, c_val, seuil_stop, perf_achat, fin_q))
                 ptf.pop(sym)
-            elif perf_achat <= -8.0:
-                alertes_rouges.append((sym, c_val, seuil_stop, perf_achat))
+            else:
+                alerte = " ⚠️" if perf_achat <= -8.0 else ""
+                resume_positions.append(f"• {sym} : {c_val:.2f}$ ({perf_achat:+.2f}%) | Stop -10% : {seuil_stop:.2f}${alerte}")
 
-    if stops_touches or alertes_rouges:
-        lignes_st = ["🚨 *ALERTE TRAILING STOP (-10%) — ACTIONS NASDAQ*\n"]
+    if stops_touches:
+        lignes_st = ["🚨 ALERTE TRAILING STOP (-10%) — ACTIONS NASDAQ\n"]
         for sym, px, st, perf, fq in stops_touches:
-            lignes_st.append(f"🔴 *VENDRE {sym}* (Stop `-10%` touché à `{st:.2f}$` | Cours `{px:.2f}$` | Perf `{perf:+.2f}%` | Quarantaine jusqu'au `{fq}`)")
-        for sym, px, st, perf in alertes_rouges:
-            lignes_st.append(f"⚠️ *VIGILANCE {sym}* : Perf `{perf:+.2f}%` (<= -8%) | Stop exact à `{st:.2f}$`")
+            lignes_st.append(f"🔴 VENDRE {sym} (Stop -10% touche a {st:.2f}$ | Cours {px:.2f}$ | Perf {perf:+.2f}% | Quarantaine jusqu'au {fq})")
         envoyer_telegram("\n".join(lignes_st))
 
-    # 2. Filtre Anti-Krach (QQQ < SMA 200)
+    # 2. Filtre Anti-Krach (QQQ < SMA 200) -> Envoie systematiquement le point quotidien
     if prix_qqq < sma200_qqq:
-        if est_lundi_matin or etat.get("regime_haussier", True):
-            envoyer_telegram(
-                f"🛑 *FEU ROUGE — BEAR MARKET (`QQQ` < SMA 200)*\n"
-                f"• `QQQ` : `{prix_qqq:.2f}$` vs `SMA 200` : `{sma200_qqq:.2f}$` (`{ecart_pct:+.2f}%`)\n"
-                f"• *ORDRE :* Vendez toutes vos actions et placez 100 % sur *SHV*."
-            )
+        titre = f"🛑 POINT {moment} — BEAR MARKET (QQQ < SMA 200)"
+        envoyer_telegram(
+            f"{titre}\n\n"
+            f"• QQQ : {prix_qqq:.2f}$ vs SMA 200 : {sma200_qqq:.2f}$ ({ecart_pct:+.2f}%)\n"
+            f"• Position cible : 100 % sur SHV (Cash refuge) — Aucune action."
+        )
         etat["regime_haussier"] = False
         etat["portefeuille"] = {}
         etat["quarantaine"] = quarantaine
         return
 
-    if not est_lundi_matin:
+    # 3. En marche haussier (QQQ > SMA 200) :
+    #    - Si Lundi Matin : Calcul complet du reequilibrage Top 4
+    #    - Sinon (Mardi-Vendredi matin ou Tous les soirs) : Envoi du suivi quotidien du portefeuille
+    if not (est_lundi and moment == "MATIN"):
+        lignes_suivi = [
+            f"📊 POINT {moment} — ACTIONS NASDAQ ({PROFIL})",
+            f"• QQQ : {prix_qqq:.2f}$ > SMA 200 : {sma200_qqq:.2f}$ ({ecart_pct:+.2f}%)\n",
+            "Positions en portefeuille :"
+        ]
+        if resume_positions:
+            lignes_suivi.extend(resume_positions)
+        else:
+            lignes_suivi.append("• Aucune action en cours (prochain reequilibrage lundi matin).")
+        envoyer_telegram("\n".join(lignes_suivi))
         etat["regime_haussier"] = True
         etat["portefeuille"] = ptf
         etat["quarantaine"] = quarantaine
         return
 
-    # 3. Calcul complet du Lundi matin (Top 30 Cap -> Perf 65j -> Top 4)
+    # 4. Calcul complet du Lundi matin (Top 30 Cap -> Perf 65j -> Top 4)
     vivier = obtenir_nasdaq_100_en_ligne()
     infos_actions = []
     for t in vivier:
@@ -209,10 +221,10 @@ def verifier_actions(etat, est_lundi_matin=False):
         ptf.pop(s)
 
     lignes = [
-        f"🟢 *FEUILLE DE ROUTE LUNDI — TOP {NB_ACTIONS} NASDAQ ({PROFIL})*",
-        f"• `QQQ` : `{prix_qqq:.2f}$` > `SMA 200` : `{sma200_qqq:.2f}$` (`{ecart_pct:+.2f}%`)",
-        f"• Levier actif : `{levier:.2f}x` | Montant/action : `{montant_par_action:,.0f} $`\n",
-        f"*Portefeuille cible :*"
+        f"🟢 FEUILLE DE ROUTE LUNDI — TOP {NB_ACTIONS} NASDAQ ({PROFIL})",
+        f"• QQQ : {prix_qqq:.2f}$ > SMA 200 : {sma200_qqq:.2f}$ ({ecart_pct:+.2f}%)",
+        f"• Levier actif : {levier:.2f}x | Montant/action : {montant_par_action:,.0f} $\n",
+        "Portefeuille cible :"
     ]
 
     for idx, (sym, roc, px) in enumerate(elus, start=1):
@@ -223,10 +235,10 @@ def verifier_actions(etat, est_lundi_matin=False):
             ptf[sym]["levier"] = levier
             tag = "✅ GARDER"
         stop_px = ptf[sym]["plus_haut"] * (1.0 - STOP_PCT)
-        lignes.append(f"{idx}. *{sym}* ({tag}) — `{px:.2f}$` | Perf 65j : `{roc:+.1f}%` | Stop -10% : `{stop_px:.2f}$`")
+        lignes.append(f"{idx}. {sym} ({tag}) — {px:.2f}$ | Perf 65j : {roc:+.1f}% | Stop -10% : {stop_px:.2f}$")
 
     if a_vendre:
-        lignes.append(f"\n🔴 *À VENDRE CE LUNDI :* `{', '.join(a_vendre)}`")
+        lignes.append(f"\n🔴 À VENDRE CE LUNDI : {', '.join(a_vendre)}")
 
     envoyer_telegram("\n".join(lignes))
     etat["regime_haussier"] = True
@@ -244,4 +256,3 @@ if __name__ == "__main__":
         est_lundi = (maintenant_utc.weekday() == 0 and 6 <= maintenant_utc.hour <= 8)
         verifier_actions(etat, est_lundi_matin=est_lundi)
     sauvegarder_etat(etat)
-
