@@ -248,11 +248,15 @@ def verifier_actions(etat, moment="MATIN", est_lundi=False):
 if __name__ == "__main__":
     etat = charger_etat()
     maintenant_utc = datetime.now(timezone.utc)
+    est_lundi = (maintenant_utc.weekday() == 0)
+
     if MODE_EXECUTION == "LUNDI":
-        verifier_actions(etat, est_lundi_matin=True)
+        verifier_actions(etat, est_lundi=True, moment="MATIN")
     elif MODE_EXECUTION == "SOIR":
-        verifier_actions(etat, est_lundi_matin=False)
+        verifier_actions(etat, est_lundi=False, moment="SOIR")
     else:
-        est_lundi = (maintenant_utc.weekday() == 0 and 6 <= maintenant_utc.hour <= 8)
-        verifier_actions(etat, est_lundi_matin=est_lundi)
+        moment = "MATIN" if maintenant_utc.hour < 14 else "SOIR"
+        verifier_actions(etat, est_lundi=est_lundi, moment=moment)
+
     sauvegarder_etat(etat)
+
