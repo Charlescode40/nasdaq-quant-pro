@@ -44,6 +44,7 @@ def recuperer_m1_m2_cboe():
     try:
         cboe_url = "https://" + "https://cboe.com"
         r = requests.get(cboe_url, headers=headers, timeout=15)
+        print("Status CBOE :", r.status_code)
         if r.status_code == 200:
             data = r.json().get("data", [])
             mensuels = []
@@ -51,14 +52,16 @@ def recuperer_m1_m2_cboe():
                 sym = str(c.get("symbol", ""))
                 last = c.get("last_trade_price") or c.get("settlement_price") or c.get("prev_day_close")
                 exp = str(c.get("expiration_date", ""))
-                # Contrats mensuels standards VX (3e mercredi du mois, jour >= 15)
-                if "VX" in sym and len(exp) >= 10 and int(exp[8:10]) >= 15 and last and float(last) > 0:
+                # Garde tous les contrats VX standards (hors hebdomadaires VX01..VX53 qui ont 2 chiffres apres VX)
+                est_hebdo = len(sym) >= 5 and sym[2:4].isdigit() and not sym.startswith("VX/")
+                if "VX" in sym and not est_hebdo and exp and last and float(last) > 0:
                     mensuels.append((exp, sym, float(last)))
             mensuels.sort(key=lambda x: x[0])
+            print("Contrats VX trouves :", mensuels[:3])
             if len(mensuels) >= 2:
                 return mensuels[0][2], mensuels[1][2], f"CBOE {mensuels[0][1]} vs {mensuels[1][1]}"
     except Exception as e:
-        print("Info CBOE :", e)
+        print("Erreur CBOE :", e)
 
     return None, None, None
 
