@@ -1,9 +1,9 @@
 name: Bot Telegram Actions Nasdaq
 on:
-  schedule:
-    - cron: '30 7 * * 1'     # Lundi 08h30 Paris -> Top 4 Actions
-    - cron: '15 20 * * 1-5'  # Lundi-Vendredi 22h15 Paris -> Trailing Stop -10% & SMA 200
-  workflow_dispatch:
+    schedule:
+    - cron: '30 7 * * 1-5'   # Du lundi au vendredi a 08h30 Paris (Point Matin + Reequilibrage le lundi)
+    - cron: '15 20 * * 1-5'  # Du lundi au vendredi a 22h15 Paris (Point Soir + Trailing Stop -10%)
+    workflow_dispatch:
 
 permissions:
   contents: write
