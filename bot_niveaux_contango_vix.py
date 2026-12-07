@@ -42,7 +42,9 @@ def sauvegarder_etat(etat):
 def recuperer_m1_m2_cboe():
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     try:
-        cboe_url = "https://" + "https://cboe.com"
+        domaine_cboe = "cdn." + "cboe.com"
+        chemin_cboe = "/api/global/delayed_quotes/futures/VX.json"
+        cboe_url = "https://" + domaine_cboe + chemin_cboe
         r = requests.get(cboe_url, headers=headers, timeout=15)
         print("Status CBOE :", r.status_code)
         if r.status_code == 200:
