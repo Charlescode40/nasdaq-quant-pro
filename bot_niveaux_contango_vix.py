@@ -5,7 +5,7 @@ import requests
 import yfinance as yf
 
 # ==============================================================================
-# PARAMETRES STRATEGIE CONTANGO VIX (+0.25 -> +3.00 + STOP BACKWARDATION)
+# PARAMETRES STRATEGIE CONTANGO VIX (+0.25 -> +3.00 + STOP BACKWARDATION < 0)
 # ==============================================================================
 FICHIER_ETAT = "etat_contango.json"
 SEUILS_CONTANGO = [0.25, 0.50, 1.00, 2.00, 3.00]
@@ -39,7 +39,7 @@ def charger_etat():
                 return json.load(f)
         except Exception:
             pass
-    return {"paliers_actifs": [], "dernier_nb_cible": -1, "dernier_bilan_matin": ""}
+    return {"paliers_actifs": [], "dernier_bilan_matin": ""}
 
 def sauvegarder_etat(etat):
     with open(FICHIER_ETAT, "w", encoding="utf-8") as f:
@@ -104,52 +104,50 @@ def verifier_contango():
     actifs_precedents = set(etat.get("paliers_actifs", []))
     est_bilan_matin = (5 <= maintenant_utc.hour <= 10 and etat.get("dernier_bilan_matin", "") != date_jour)
 
-    # 1. Stop Backwardation (< 0)
+    # 1. UNIQUE CONDITION DE SORTIE : STOP BACKWARDATION (M2 - M1 < 0)
     if ecart < 0:
-        if len(actifs_precedents) > 0 or etat.get("dernier_nb_cible", -1) != 0 or est_bilan_matin:
+        if len(actifs_precedents) > 0 or est_bilan_matin:
+            lots_fermes = round(len(actifs_precedents) * LOT_PAR_PALIER_IC, 2)
             envoyer_telegram(
-                f"🚨 STOP BACKWARDATION — 0 POSITION OUVERTE\n\n"
+                f"🚨 STOP BACKWARDATION — FERMEZ TOUT (0 POSITION)\n\n"
                 f"• Ecart M2 - M1 : {ecart:+.2f} pt (M1={m1:.2f}, M2={m2:.2f} — {source})\n"
-                f"• Position cible totale : 0 / 5 parts (0.00 lot)\n"
-                f"• Action IC Markets : Fermez toutes vos positions Contango immediatement !"
+                f"• Action IC Markets : Cloturez toutes vos positions Contango ({len(actifs_precedents)} parts = {lots_fermes} lot) !"
             )
         etat["paliers_actifs"] = []
-        etat["dernier_nb_cible"] = 0
         if est_bilan_matin:
             etat["dernier_bilan_matin"] = date_jour
         sauvegarder_etat(etat)
         return
 
-    # 2. Calcul de l'exposition cible
-    paliers_cibles = [s for s in SEUILS_CONTANGO if ecart >= s]
-    nb_cible = len(paliers_cibles)
-    lots_cible = round(nb_cible * LOT_PAR_PALIER_IC, 2)
-    nouveaux = [s for s in paliers_cibles if s not in actifs_precedents]
+    # 2. REGIME CONTANGO (>= 0) : LES PALIERS OUVERTS RESTENT OUVERTS JUSQU'A < 0
+    nouveaux_franchis = [s for s in SEUILS_CONTANGO if ecart >= s and s not in actifs_precedents]
+    paliers_cumules = sorted(list(actifs_precedents.union(nouveaux_franchis)))
+    nb_total = len(paliers_cumules)
+    lots_total = round(nb_total * LOT_PAR_PALIER_IC, 2)
 
-    if nb_cible != etat.get("dernier_nb_cible", -1) or len(nouveaux) > 0 or est_bilan_matin:
-        detail_paliers = ", ".join([f"+{s:.2f}" for s in paliers_cibles]) if paliers_cibles else "Aucun (< +0.25)"
-        entete = "☀️ POINT MATIN — CONTANGO VIX" if est_bilan_matin else "📊 ALERTE SEUIL — CONTANGO VIX"
+    # Envoi Telegram UNIQUEMENT si un nouveau palier superieur est franchi OU pour le point matin
+    if len(nouveaux_franchis) > 0 or est_bilan_matin:
+        detail_paliers = ", ".join([f"+{s:.2f}" for s in paliers_cumules]) if paliers_cumules else "Aucun (< +0.25)"
+        entete = "☀️ POINT MATIN — CONTANGO VIX" if est_bilan_matin else "📈 NOUVEAU PALIER — CONTANGO VIX"
 
-        if nb_cible == 0:
-            action_txt = "0 part ouverte (en attente de +0.25 pt)."
-        elif len(actifs_precedents) == 0:
-            action_txt = f"Ouvrez {nb_cible} part(s) en SELL soit {lots_cible} lot au total."
+        if nb_total == 0:
+            action_txt = "0 part ouverte (en attente du palier +0.25 pt)."
+        elif len(nouveaux_franchis) > 0 and len(actifs_precedents) == 0:
+            action_txt = f"Ouvrez {nb_total} part(s) en SELL soit {lots_total} lot au total."
+        elif len(nouveaux_franchis) > 0:
+            ajout_lots = round(len(nouveaux_franchis) * LOT_PAR_PALIER_IC, 2)
+            action_txt = f"Ajoutez +{len(nouveaux_franchis)} part(s) en SELL (+{ajout_lots} lot) pour atteindre {nb_total}/5 parts ({lots_total} lot)."
         else:
-            diff = nb_cible - len(actifs_precedents)
-            if diff > 0:
-                action_txt = f"Ajoutez +{diff} part(s) en SELL (+{round(diff * LOT_PAR_PALIER_IC, 2)} lot) pour atteindre {lots_cible} lot."
-            else:
-                action_txt = f"Maintenez vos {nb_cible} part(s) en SELL ({lots_cible} lot au total)."
+            action_txt = f"Conservez vos {nb_total}/5 part(s) ouvertes ({lots_total} lot) jusqu'a Backwardation (< 0)."
 
         envoyer_telegram(
-            f"{entete} : {nb_cible} / 5 PARTS ({lots_cible} LOT)\n\n"
+            f"{entete} : {nb_total} / 5 PARTS ({lots_total} LOT)\n\n"
             f"• Ecart M2 - M1 : {ecart:+.2f} pt (M1={m1:.2f}, M2={m2:.2f} — {source})\n"
-            f"• Paliers actifs : {detail_paliers}\n"
+            f"• Paliers en portefeuille : {detail_paliers}\n"
             f"• Action IC Markets : {action_txt}"
         )
 
-    etat["paliers_actifs"] = paliers_cibles
-    etat["dernier_nb_cible"] = nb_cible
+    etat["paliers_actifs"] = paliers_cumules
     if est_bilan_matin:
         etat["dernier_bilan_matin"] = date_jour
     sauvegarder_etat(etat)
