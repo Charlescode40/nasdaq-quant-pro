@@ -1,7 +1,6 @@
 {
   "paliers_actifs": [
-    0.25,
-    0.5
+    0.25
   ],
-  "dernier_nb_cible": 2
+  "dernier_nb_cible": 1
 }
