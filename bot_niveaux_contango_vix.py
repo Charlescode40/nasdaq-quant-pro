@@ -39,14 +39,13 @@ def charger_etat():
                 return json.load(f)
         except Exception:
             pass
-    return {"paliers_actifs": [], "dernier_nb_cible": -1}
+    return {"paliers_actifs": [], "dernier_nb_cible": -1, "dernier_bilan_matin": ""}
 
 def sauvegarder_etat(etat):
     with open(FICHIER_ETAT, "w", encoding="utf-8") as f:
         json.dump(etat, f, indent=2)
 
 def generer_prochains_tickers_vx():
-    """Genere les 3 prochains contrats mensuels VX (ex: VXZ26.CBF, VXF27.CBF, VXG27.CBF)."""
     maintenant = datetime.now(timezone.utc)
     annee = maintenant.year
     mois = maintenant.month
@@ -59,7 +58,6 @@ def generer_prochains_tickers_vx():
     return candidats
 
 def recuperer_m1_m2_futures():
-    # 1. Lecture directe des vrais contrats Futures VX via Yahoo Finance (pas de blocage 403)
     candidats = generer_prochains_tickers_vx()
     contrats_valides = []
     for sym in candidats:
@@ -78,7 +76,6 @@ def recuperer_m1_m2_futures():
         (s1, p1), (s2, p2) = contrats_valides[0], contrats_valides[1]
         return p1, p2, f"{s1} vs {s2}"
 
-    # 2. Secours indices CBOE (^VIX et ^VIX3M) si les contrats CBF ne repondent pas
     try:
         vix = yf.download("^VIX", period="5d", interval="1h", progress=False)["Close"].dropna()
         vix3m = yf.download("^VIX3M", period="5d", interval="1h", progress=False)["Close"].dropna()
@@ -94,6 +91,9 @@ def recuperer_m1_m2_futures():
 
 def verifier_contango():
     etat = charger_etat()
+    maintenant_utc = datetime.now(timezone.utc)
+    date_jour = maintenant_utc.strftime("%Y-%m-%d")
+
     m1, m2, source = recuperer_m1_m2_futures()
     if m1 is None or m2 is None:
         print("Impossible de recuperer M1 et M2.")
@@ -102,11 +102,11 @@ def verifier_contango():
 
     ecart = round(m2 - m1, 2)
     actifs_precedents = set(etat.get("paliers_actifs", []))
-    print(f"Lecture Contango : M1={m1:.2f} | M2={m2:.2f} | Ecart={ecart:+.2f} pt ({source})")
+    est_bilan_matin = (5 <= maintenant_utc.hour <= 10 and etat.get("dernier_bilan_matin", "") != date_jour)
 
     # 1. Stop Backwardation (< 0)
     if ecart < 0:
-        if len(actifs_precedents) > 0 or etat.get("dernier_nb_cible", -1) != 0:
+        if len(actifs_precedents) > 0 or etat.get("dernier_nb_cible", -1) != 0 or est_bilan_matin:
             envoyer_telegram(
                 f"🚨 STOP BACKWARDATION — 0 POSITION OUVERTE\n\n"
                 f"• Ecart M2 - M1 : {ecart:+.2f} pt (M1={m1:.2f}, M2={m2:.2f} — {source})\n"
@@ -115,20 +115,23 @@ def verifier_contango():
             )
         etat["paliers_actifs"] = []
         etat["dernier_nb_cible"] = 0
+        if est_bilan_matin:
+            etat["dernier_bilan_matin"] = date_jour
         sauvegarder_etat(etat)
         return
 
-    # 2. Calcul de l'exposition cible exacte a l'instant T (meme si on demarre le robot en cours de route)
+    # 2. Calcul de l'exposition cible
     paliers_cibles = [s for s in SEUILS_CONTANGO if ecart >= s]
     nb_cible = len(paliers_cibles)
     lots_cible = round(nb_cible * LOT_PAR_PALIER_IC, 2)
     nouveaux = [s for s in paliers_cibles if s not in actifs_precedents]
 
-    # Envoie une alerte des que le nombre de positions cibles change (ou au premier demarrage)
-    if nb_cible != etat.get("dernier_nb_cible", -1) or len(nouveaux) > 0:
+    if nb_cible != etat.get("dernier_nb_cible", -1) or len(nouveaux) > 0 or est_bilan_matin:
         detail_paliers = ", ".join([f"+{s:.2f}" for s in paliers_cibles]) if paliers_cibles else "Aucun (< +0.25)"
+        entete = "☀️ POINT MATIN — CONTANGO VIX" if est_bilan_matin else "📊 ALERTE SEUIL — CONTANGO VIX"
+
         if nb_cible == 0:
-            action_txt = "Aucune position a ouvrir pour l'instant (ecart < +0.25 pt)."
+            action_txt = "0 part ouverte (en attente de +0.25 pt)."
         elif len(actifs_precedents) == 0:
             action_txt = f"Ouvrez {nb_cible} part(s) en SELL soit {lots_cible} lot au total."
         else:
@@ -139,7 +142,7 @@ def verifier_contango():
                 action_txt = f"Maintenez vos {nb_cible} part(s) en SELL ({lots_cible} lot au total)."
 
         envoyer_telegram(
-            f"📊 CONTANGO VIX — POSITION CIBLE : {nb_cible} / 5 PARTS ({lots_cible} LOT)\n\n"
+            f"{entete} : {nb_cible} / 5 PARTS ({lots_cible} LOT)\n\n"
             f"• Ecart M2 - M1 : {ecart:+.2f} pt (M1={m1:.2f}, M2={m2:.2f} — {source})\n"
             f"• Paliers actifs : {detail_paliers}\n"
             f"• Action IC Markets : {action_txt}"
@@ -147,6 +150,8 @@ def verifier_contango():
 
     etat["paliers_actifs"] = paliers_cibles
     etat["dernier_nb_cible"] = nb_cible
+    if est_bilan_matin:
+        etat["dernier_bilan_matin"] = date_jour
     sauvegarder_etat(etat)
 
 if __name__ == "__main__":
