@@ -58,11 +58,12 @@ def generer_prochains_tickers_vx():
     return candidats
 
 def recuperer_m1_m2_futures():
+    # 1. Lecture directe en intervalle "1d" (donne le dernier prix live des contrats Futures VX)
     candidats = generer_prochains_tickers_vx()
     contrats_valides = []
     for sym in candidats:
         try:
-            df = yf.download(sym, period="5d", interval="1h", progress=False)["Close"].dropna()
+            df = yf.download(sym, period="5d", interval="1d", progress=False)["Close"].dropna()
             if not df.empty:
                 val = float(df.iloc[-1].item() if hasattr(df.iloc[-1], "item") else df.iloc[-1])
                 if val > 0:
@@ -76,16 +77,19 @@ def recuperer_m1_m2_futures():
         (s1, p1), (s2, p2) = contrats_valides[0], contrats_valides[1]
         return p1, p2, f"{s1} vs {s2}"
 
+    # 2. Secours par scraping leger de VIX Central (source officielle M1/M2 en direct)
     try:
-        vix = yf.download("^VIX", period="5d", interval="1h", progress=False)["Close"].dropna()
-        vix3m = yf.download("^VIX3M", period="5d", interval="1h", progress=False)["Close"].dropna()
-        if not vix.empty and not vix3m.empty:
-            m1 = float(vix.iloc[-1].item() if hasattr(vix.iloc[-1], "item") else vix.iloc[-1])
-            v3 = float(vix3m.iloc[-1].item() if hasattr(vix3m.iloc[-1], "item") else vix3m.iloc[-1])
-            m2 = m1 + (v3 - m1) * 0.45
-            return round(m1, 2), round(m2, 2), "Proxy VIX/VIX3M"
+        headers = {"User-Agent": "Mozilla/5.0"}
+        url_vc = "http://" + "https://vixcentral.com"
+        r = requests.get(url_vc, headers=headers, timeout=15)
+        if r.status_code == 200:
+            data = r.json()
+            # VIX Central renvoie les prix des contrats F1, F2, F3... dans le tableau principal
+            prix_futures = data[2] if len(data) > 2 else []
+            if len(prix_futures) >= 2 and float(prix_futures[0]) > 0 and float(prix_futures[1]) > 0:
+                return float(prix_futures[0]), float(prix_futures[1]), "VIX Central Live F1/F2"
     except Exception as e:
-        print("Info proxy :", e)
+        print("Info VIX Central :", e)
 
     return None, None, None
 
@@ -96,13 +100,14 @@ def verifier_contango():
 
     m1, m2, source = recuperer_m1_m2_futures()
     if m1 is None or m2 is None:
-        print("Impossible de recuperer M1 et M2.")
+        print("Impossible de recuperer M1 et M2 (marches fermes ou source indisponible).")
         sauvegarder_etat(etat)
         return
 
     ecart = round(m2 - m1, 2)
     actifs_precedents = set(etat.get("paliers_actifs", []))
     est_bilan_matin = (5 <= maintenant_utc.hour <= 10 and etat.get("dernier_bilan_matin", "") != date_jour)
+    print(f"Lecture Contango : M1={m1:.2f} | M2={m2:.2f} | Ecart={ecart:+.2f} pt ({source})")
 
     # 1. UNIQUE CONDITION DE SORTIE : STOP BACKWARDATION (M2 - M1 < 0)
     if ecart < 0:
@@ -125,7 +130,6 @@ def verifier_contango():
     nb_total = len(paliers_cumules)
     lots_total = round(nb_total * LOT_PAR_PALIER_IC, 2)
 
-    # Envoi Telegram UNIQUEMENT si un nouveau palier superieur est franchi OU pour le point matin
     if len(nouveaux_franchis) > 0 or est_bilan_matin:
         detail_paliers = ", ".join([f"+{s:.2f}" for s in paliers_cumules]) if paliers_cumules else "Aucun (< +0.25)"
         entete = "☀️ POINT MATIN — CONTANGO VIX" if est_bilan_matin else "📈 NOUVEAU PALIER — CONTANGO VIX"
