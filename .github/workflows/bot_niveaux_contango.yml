@@ -1,6 +1,6 @@
 name: Bot Telegram Contango VIX
 on:
-    schedule:
+  schedule:
     - cron: '45 6 * * 1-5'
     - cron: '*/15 13-21 * * 1-5'
   workflow_dispatch:
