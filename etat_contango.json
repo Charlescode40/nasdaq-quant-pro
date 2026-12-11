@@ -1,4 +1,6 @@
 {
-  "paliers_actifs": [],
+  "paliers_actifs": [
+    0.25
+  ],
   "dernier_bilan_matin": ""
 }
