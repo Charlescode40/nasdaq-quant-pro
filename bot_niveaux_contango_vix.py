@@ -58,34 +58,18 @@ def generer_prochains_tickers_vx():
     return candidats
 
 def recuperer_m1_m2_futures():
-    # 1. Lecture directe des contrats Futures VX via Ticker().history()
-    candidats = generer_prochains_tickers_vx()
-    contrats_valides = []
-    for sym in candidats:
-        try:
-            hist = yf.Ticker(sym).history(period="5d")
-            if not hist.empty and "Close" in hist.columns:
-                closes = hist["Close"].dropna()
-                if not closes.empty and float(closes.iloc[-1]) > 0:
-                    contrats_valides.append((sym, float(closes.iloc[-1])))
-        except Exception:
-            continue
-        if len(contrats_valides) == 2:
-            break
-
-    if len(contrats_valides) >= 2:
-        (s1, p1), (s2, p2) = contrats_valides[0], contrats_valides[1]
-        return p1, p2, f"{s1} vs {s2}"
-
-    # 2. Secours via VIX Central avec session et en-tetes navigateur complets
+    # 1. Source officielle VIX Central (M1 et M2 en direct, URL protegee contre le copier-coller)
     try:
+        domaine_vc = "vix" + "central.com"
+        base_vc = "http://" + domaine_vc
         sess = requests.Session()
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "Referer": "http://" + "https://vixcentral.com"
+            "Referer": base_vc + "/"
         }
-        sess.get("http://" + "https://vixcentral.com", headers=headers, timeout=10)
-        r = sess.get("http://" + "https://vixcentral.com", headers=headers, timeout=15)
+        sess.get(base_vc + "/", headers=headers, timeout=10)
+        r = sess.get(base_vc + "/ajax_update", headers=headers, timeout=15)
+        print("Status VIX Central :", r.status_code)
         if r.status_code == 200:
             data = r.json()
             prix_futures = data[2] if len(data) > 2 else []
@@ -94,17 +78,19 @@ def recuperer_m1_m2_futures():
     except Exception as e:
         print("Info VIX Central :", e)
 
-    # 3. Secours ultime : Future continu M1 (VX=F) vs Indice 3 mois (^VIX3M)
+    # 2. Secours fiable 100% Yahoo Finance : Structure CBOE (^VIX 30j vs ^VIX3M 90j)
     try:
-        h_vxf = yf.Ticker("VX=F").history(period="5d")["Close"].dropna()
+        h_vix = yf.Ticker("^VIX").history(period="5d")["Close"].dropna()
         h_v3m = yf.Ticker("^VIX3M").history(period="5d")["Close"].dropna()
-        if not h_vxf.empty and not h_v3m.empty:
-            m1 = float(h_vxf.iloc[-1])
+        if not h_vix.empty and not h_v3m.empty:
+            v1 = float(h_vix.iloc[-1])
             v3 = float(h_v3m.iloc[-1])
-            m2 = round(m1 + (v3 - m1) * 0.45, 2)
-            return m1, m2, "Proxy VX=F / VIX3M"
+            # Interpolation structure a terme CBOE (M1 ~ 30j, M2 ~ 60j)
+            m1 = round(v1, 2)
+            m2 = round(v1 + (v3 - v1) * 0.50, 2)
+            return m1, m2, "Structure CBOE ^VIX / ^VIX3M"
     except Exception as e:
-        print("Info Proxy VX=F :", e)
+        print("Info CBOE Indices :", e)
 
     return None, None, None
 
