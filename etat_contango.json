@@ -1,7 +1,8 @@
 {
   "paliers_actifs": [
-    0.25
+    0.25,
+    0.5
   ],
-  "dernier_bilan_matin": "",
+  "dernier_bilan_matin": "2026-12-14",
   "dernier_bilan_soir": "2026-12-11"
 }
