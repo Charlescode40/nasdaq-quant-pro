@@ -12,7 +12,7 @@ TELEGRAM_CHAT_ID   = os.environ.get("TELEGRAM_CHAT_ID") or os.environ.get("CHAT_
 SYMBOLE_NASDAQ     = "NQ=F"   # Future Nasdaq-100 ("NQ=F")
 UNITE_TEMPS        = "1m"     # Bougies 1 minute
 PERIODE_ATR        = 14       # ATR(14)
-SEUIL_ATR          = 16.0     # Seuil de croisement haussier (> 16 pts)
+SEUIL_ATR          = 7.0     # Seuil de croisement haussier (> 16 pts)
 NB_BOUGIES_SCAN    = 10       # Scanne les 10 dernieres bougies 1m cloturees
 # ==============================================================================
 
