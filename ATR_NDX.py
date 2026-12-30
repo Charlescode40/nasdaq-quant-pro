@@ -4,29 +4,26 @@ import yfinance as yf
 import pandas as pd
 
 # ==============================================================================
-# 1. PARAMETRES (VERIFIEZ QUE LES NOMS DE SECRETS CORRESPONDENT A VOTRE REPO)
+# 1. PARAMETRES (LES SECRETS SONT LUS DEPUIS VOTRE REPO GITHUB)
 # ==============================================================================
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID   = os.environ.get("TELEGRAM_CHAT_ID") or os.environ.get("CHAT_ID", "")
 
-SYMBOLE_NASDAQ     = "NQ=F"   # Future Nasdaq-100 ("NQ=F")
 UNITE_TEMPS        = "1m"     # Bougies 1 minute
 PERIODE_ATR        = 14       # ATR(14)
-SEUIL_ATR          = 15.0     # Seuil de croisement haussier (> 16 pts)
-NB_BOUGIES_SCAN    = 10       # Scanne les 10 dernieres bougies 1m cloturees
+SEUIL_ATR          = 16.0     # Seuil de croisement haussier (> 16 points Nasdaq-100)
+NB_BOUGIES_SCAN    = 15       # Scanne les 15 dernieres bougies 1m cloturees
 # ==============================================================================
-
 
 def envoyer_telegram(texte: str):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        print("[ERREUR] Token ou Chat ID Telegram vide ! Verifiez vos GitHub Secrets.")
+        print("[ERREUR] Token ou Chat ID Telegram vide !")
         return
 
     domaine = "api.telegram" + ".org"
     url = f"https://{domaine}/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     resp = requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "text": texte}, timeout=10)
     print(f"[TELEGRAM] Statut HTTP : {resp.status_code} | Reponse : {resp.text}")
-
 
 def calculer_atr_wilder(df: pd.DataFrame, periode: int) -> pd.Series:
     high = df["High"]
@@ -39,62 +36,68 @@ def calculer_atr_wilder(df: pd.DataFrame, periode: int) -> pd.Series:
     ], axis=1).max(axis=1)
     return tr.ewm(alpha=1.0 / periode, min_periods=periode, adjust=False).mean()
 
+def obtenir_ratio_ndx_qqq() -> float:
+    try:
+        ndx = yf.Ticker("^NDX").history(period="5d", interval="1d")
+        qqq = yf.Ticker("QQQ").history(period="5d", interval="1d")
+        if not ndx.empty and not qqq.empty:
+            ratio = float(ndx["Close"].iloc[-1]) / float(qqq["Close"].iloc[-1])
+            if 35.0 < ratio < 50.0:
+                return ratio
+    except Exception as e:
+        print(f"[INFO] Utilisation ratio par defaut ({e})")
+    return 40.65
 
 def main():
     print(f"Verification secrets : Token present={bool(TELEGRAM_BOT_TOKEN)} | ChatID present={bool(TELEGRAM_CHAT_ID)}")
 
-    df = yf.download(
-        tickers=SYMBOLE_NASDAQ,
-        period="2d",
-        interval=UNITE_TEMPS,
-        progress=False,
-        auto_adjust=False
-    )
-    if df is None or df.empty:
-        print("[INFO] Aucune donnee recue depuis Yahoo Finance.")
-        return
+    # Telechargement via QQQ (donnees 1m fiables sur Yahoo Finance) + conversion en points NDX
+    ticker_qqq = yf.Ticker("QQQ")
+    df = ticker_qqq.history(period="2d", interval=UNITE_TEMPS, prepost=False)
 
-    if isinstance(df.columns, pd.MultiIndex):
-        df.columns = df.columns.get_level_values(0)
+    if df is None or df.empty:
+        print("[INFO] Aucune donnee 1m recue (marche US ferme ou indisponible).")
+        return
 
     df = df.dropna(subset=["High", "Low", "Close"])
     if len(df) < PERIODE_ATR + NB_BOUGIES_SCAN + 2:
         print(f"[INFO] Historique insuffisant ({len(df)} bougies).")
         return
 
-    df["ATR"] = calculer_atr_wilder(df, PERIODE_ATR)
+    ratio_ndx = obtenir_ratio_ndx_qqq()
+    df["ATR_NDX"] = calculer_atr_wilder(df, PERIODE_ATR) * ratio_ndx
+    df["Prix_NDX_Estime"] = df["Close"] * ratio_ndx
 
     # Bougies cloturees uniquement (on exclut la bougie en cours -1)
     df_cloture = df.iloc[:-1]
     fenetre = df_cloture.tail(NB_BOUGIES_SCAN + 1)
 
-    print("--- Dernieres valeurs ATR(14) 1m calculees ---")
+    print(f"--- Dernieres valeurs ATR({PERIODE_ATR}) 1m Nasdaq-100 (ratio={ratio_ndx:.2f}) ---")
     for idx, row in fenetre.iterrows():
-        print(f"  {idx} | Close={row['Close']:.2f} | ATR={row['ATR']:.2f} pts")
+        print(f"  {idx} | NDX~{row['Prix_NDX_Estime']:.1f} | ATR={row['ATR_NDX']:.2f} pts")
 
     alerte_envoyee = False
     for i in range(1, len(fenetre)):
-        atr_prev = float(fenetre["ATR"].iloc[i - 1])
-        atr_curr = float(fenetre["ATR"].iloc[i])
-        prix_curr = float(fenetre["Close"].iloc[i])
+        atr_prev = float(fenetre["ATR_NDX"].iloc[i - 1])
+        atr_curr = float(fenetre["ATR_NDX"].iloc[i])
+        prix_curr = float(fenetre["Prix_NDX_Estime"].iloc[i])
         heure_bougie = fenetre.index[i]
 
         if atr_prev <= SEUIL_ATR and atr_curr > SEUIL_ATR:
             msg = (
-                f"[ALERTE VOLATILITE NASDAQ M1]\n"
+                f"[ALERTE VOLATILITE NASDAQ-100 M1]\n"
                 f"Croisement haussier ATR({PERIODE_ATR}) > {SEUIL_ATR:.1f} pts !\n"
-                f"Bougie (UTC) : {heure_bougie}\n"
+                f"Bougie : {heure_bougie}\n"
                 f"ATR precedent : {atr_prev:.2f} pts\n"
                 f"ATR actuel    : {atr_curr:.2f} pts\n"
-                f"Cours {SYMBOLE_NASDAQ} : {prix_curr:.2f}"
+                f"Niveau NDX    : ~{prix_curr:.1f} pts"
             )
             envoyer_telegram(msg)
             alerte_envoyee = True
             break
 
     if not alerte_envoyee:
-        print(f"[INFO] Aucun croisement haussier > {SEUIL_ATR} pts detecte sur les {NB_BOUGIES_SCAN} dernieres bougies.")
-
+        print(f"[INFO] Aucun croisement haussier > {SEUIL_ATR} pts sur les {NB_BOUGIES_SCAN} dernieres bougies.")
 
 if __name__ == "__main__":
     main()
