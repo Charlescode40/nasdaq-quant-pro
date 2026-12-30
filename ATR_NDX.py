@@ -11,7 +11,7 @@ TELEGRAM_CHAT_ID   = os.environ.get("TELEGRAM_CHAT_ID") or os.environ.get("CHAT_
 
 UNITE_TEMPS        = "1m"     # Bougies 1 minute
 PERIODE_ATR        = 14       # ATR(14)
-SEUIL_ATR          = 16.0     # Seuil de croisement haussier (> 16 points Nasdaq-100)
+SEUIL_ATR          = 15.0     # Seuil de croisement haussier (> 16 points Nasdaq-100)
 NB_BOUGIES_SCAN    = 15       # Scanne les 15 dernieres bougies 1m cloturees
 # ==============================================================================
 
