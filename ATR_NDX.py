@@ -11,7 +11,7 @@ TELEGRAM_CHAT_ID   = os.environ.get("TELEGRAM_CHAT_ID") or os.environ.get("CHAT_
 
 UNITE_TEMPS        = "1m"     # Bougies 1 minute
 PERIODE_ATR        = 14       # ATR(14)
-SEUIL_ATR          = 15.0     # Seuil de croisement haussier (> 16 points Nasdaq-100)
+SEUIL_ATR          = 12.8     # Equivaut exactement au franchissement de 15.0 pts sur Tradovate MNQ
 NB_BOUGIES_SCAN    = 15       # Scanne les 15 dernieres bougies 1m cloturees
 # ==============================================================================
 
@@ -25,7 +25,7 @@ def envoyer_telegram(texte: str):
     resp = requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "text": texte}, timeout=10)
     print(f"[TELEGRAM] Statut HTTP : {resp.status_code} | Reponse : {resp.text}")
 
-def calculer_atr_wilder(df: pd.DataFrame, periode: int) -> pd.Series:
+def calculer_atr_tradovate(df: pd.DataFrame, periode: int) -> pd.Series:
     high = df["High"]
     low = df["Low"]
     close_prev = df["Close"].shift(1)
@@ -34,7 +34,8 @@ def calculer_atr_wilder(df: pd.DataFrame, periode: int) -> pd.Series:
         (high - close_prev).abs(),
         (low - close_prev).abs()
     ], axis=1).max(axis=1)
-    return tr.ewm(alpha=1.0 / periode, min_periods=periode, adjust=False).mean()
+    # Moyenne simple (SMA) sur 14 bougies identique au calcul par defaut de Tradovate
+    return tr.rolling(window=periode).mean()
 
 def obtenir_ratio_ndx_qqq() -> float:
     try:
@@ -46,12 +47,11 @@ def obtenir_ratio_ndx_qqq() -> float:
                 return ratio
     except Exception as e:
         print(f"[INFO] Utilisation ratio par defaut ({e})")
-    return 40.65
+    return 41.14
 
 def main():
     print(f"Verification secrets : Token present={bool(TELEGRAM_BOT_TOKEN)} | ChatID present={bool(TELEGRAM_CHAT_ID)}")
 
-    # Telechargement via QQQ (donnees 1m fiables sur Yahoo Finance) + conversion en points NDX
     ticker_qqq = yf.Ticker("QQQ")
     df = ticker_qqq.history(period="2d", interval=UNITE_TEMPS, prepost=False)
 
@@ -65,14 +65,14 @@ def main():
         return
 
     ratio_ndx = obtenir_ratio_ndx_qqq()
-    df["ATR_NDX"] = calculer_atr_wilder(df, PERIODE_ATR) * ratio_ndx
+    df["ATR_NDX"] = calculer_atr_tradovate(df, PERIODE_ATR) * ratio_ndx
     df["Prix_NDX_Estime"] = df["Close"] * ratio_ndx
 
     # Bougies cloturees uniquement (on exclut la bougie en cours -1)
     df_cloture = df.iloc[:-1]
     fenetre = df_cloture.tail(NB_BOUGIES_SCAN + 1)
 
-    print(f"--- Dernieres valeurs ATR({PERIODE_ATR}) 1m Nasdaq-100 (ratio={ratio_ndx:.2f}) ---")
+    print(f"--- Dernieres valeurs ATR({PERIODE_ATR}) 1m Nasdaq-100 (ratio={ratio_ndx:.2f} | Seuil={SEUIL_ATR} pts) ---")
     for idx, row in fenetre.iterrows():
         print(f"  {idx} | NDX~{row['Prix_NDX_Estime']:.1f} | ATR={row['ATR_NDX']:.2f} pts")
 
@@ -86,11 +86,11 @@ def main():
         if atr_prev <= SEUIL_ATR and atr_curr > SEUIL_ATR:
             msg = (
                 f"[ALERTE VOLATILITE NASDAQ-100 M1]\n"
-                f"Croisement haussier ATR({PERIODE_ATR}) > {SEUIL_ATR:.1f} pts !\n"
+                f"ATR({PERIODE_ATR}) vient de franchir l'equivalent de 15.0 pts sur Tradovate !\n"
                 f"Bougie : {heure_bougie}\n"
-                f"ATR precedent : {atr_prev:.2f} pts\n"
-                f"ATR actuel    : {atr_curr:.2f} pts\n"
-                f"Niveau NDX    : ~{prix_curr:.1f} pts"
+                f"ATR precedent (QQQ/NDX) : {atr_prev:.2f} pts\n"
+                f"ATR actuel (QQQ/NDX)    : {atr_curr:.2f} pts\n"
+                f"Niveau NDX estime       : ~{prix_curr:.1f} pts"
             )
             envoyer_telegram(msg)
             alerte_envoyee = True
